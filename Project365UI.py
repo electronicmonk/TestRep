@@ -17,7 +17,7 @@ except ImportError:
 from photoexperiment import (
     check_llm_status,
     generic_image_request,
-    get_photo_details,
+    get_photo_details2,
     make_square,
     reveal_in_file_manager,
     calculate_days_passed,
@@ -261,20 +261,24 @@ class PhotoUploadGUI:
 
     def _run_process(self):
         start_time = time.perf_counter()
+        img_path = self.selected_image.get()
+        if not os.path.isfile(img_path):
+            self.log(f"Error: Image file '{img_path}' does not exist.")
+            self.root.after(0, lambda: messagebox.showerror("File Error", f"Image file '{img_path}' does not exist."))
+            self.root.after(0, lambda: self.start_btn.config(state="normal"))
+            return
+        xlsx_path = self.selected_xlsx.get()
+        if not os.path.isfile(xlsx_path):
+            self.log(f"Error: Excel file '{xlsx_path}' does not exist.")
+            self.root.after(0, lambda: messagebox.showerror("File Error", f"Excel file '{xlsx_path}' does not exist."))
+            self.root.after(0, lambda: self.start_btn.config(state="normal"))
+            return
+        sheet = self.sheet_name.get()
+        print(f"Sheet: {sheet}")
+        # Parse optional row/col
+        row = int(self.row_val.get()) if self.row_val.get() else None
+        col = int(self.col_val.get()) if self.col_val.get() else None
         try:
-            img_path = self.selected_image.get()
-            xlsx_path = self.selected_xlsx.get()
-            sheet = self.sheet_name.get()
-
-            # Parse optional row/col
-            try:
-                row = int(self.row_val.get()) if self.row_val.get() else None
-                col = int(self.col_val.get()) if self.col_val.get() else None
-            except ValueError:
-                self.log("Error: Row/Col must be integers.")
-                self.root.after(0, lambda: self.start_btn.config(state="normal"))
-                return
-
             # 1. Connectivity Check
             server_name = self.selected_server.get()
             ip = self.server_ip.get()
@@ -294,8 +298,9 @@ class PhotoUploadGUI:
 
             # EXIF Data
             self.log("Extracting EXIF details...")
-            exif_data = get_photo_details(img_path)
-
+            exif_data = get_photo_details2(img_path)
+            self.log(exif_data)
+            print(type(exif_data))
             # Image Formatting
             self.log("Creating square version of image...")
             padded_name = make_square(img_path)
@@ -349,8 +354,10 @@ class PhotoUploadGUI:
 
             # Convert keywords to list
             keywords_list = []
+
             if results["Keywords"]:
                 keywords_list = [k.strip() for k in results["Keywords"].split(',') if k.strip()]
+
 
             values_list = [
                 exif_data.get("Camera", ""),
@@ -365,7 +372,7 @@ class PhotoUploadGUI:
                 results["Location"] if results["Location"] else "undetermined",
                 img_path
             ]
-
+            self.log("Done preparing basic data")
             values_list.append(results["Description"] if results["Description"] else " ")
             if keywords_list:
                 values_list.extend(keywords_list)
@@ -375,6 +382,7 @@ class PhotoUploadGUI:
                 self.log("Process stopped by user before writing to Excel.")
                 return
             # 4. Write to Excel
+
             self.log("Updating XLSX file...")
             excel_res = add_row_to_excel(
                 file_name=xlsx_path,

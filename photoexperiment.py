@@ -15,6 +15,9 @@ import platform
 import subprocess
 import socket
 
+import exifread
+from exiftool import ExifToolHelper
+
 config_platform = []
 
 OLLAMA_API_URL = "http://localhost:11434/api/generate"
@@ -262,12 +265,32 @@ def make_square(path, border_color=(0, 0, 0)):
 
 
 def get_photo_details(image_path):
+
     try:
+        datetime_now = datetime.datetime.now()
+        now_date = str(datetime_now).split(" ")[0]
+        now_time = str(datetime_now).split(" ")[1]
+        day_of_week = datetime_now.strftime("%a")
         with open(image_path, 'rb') as img_file:
             img = exif.Image(img_file)
 
         if not img.has_exif:
-            return "No EXIF data found."
+            print("No EXIF data found")
+
+            return {
+            "Camera": "NA",
+            "Lens": "NA",
+            "FL": 0,
+            "EFL": 0,
+            "Genre": " ",  # Place holder
+            "Date Taken": now_date,
+            # Replace colons for better filename compatibility
+            "Date Posted": now_date,
+            "Day Of Week": day_of_week,
+            "Time Posted": now_time.split(".")[0],  # removing microseconds
+            "Country": " ",  # Place holder
+            "Path": image_path
+        }
 
         # Basic Details
         camera = img.get("model", "Unknown Camera")
@@ -300,10 +323,7 @@ def get_photo_details(image_path):
                 print(f"Couldn't find fallback, for {camera}, defaulting to 1.0")
                 factor = 1.0
             effective_focal = focal_length * factor
-        datetime_now = datetime.datetime.now()
-        now_date = str(datetime_now).split(" ")[0]
-        now_time = str(datetime_now).split(" ")[1]
-        day_of_week = datetime_now.strftime("%a")
+
 
         exif_result = {
             "Camera": camera,
@@ -596,3 +616,48 @@ def add_row_to_excel(
 #     background_tasks=[log_system_status],
 #     callback=on_result_found
 # )
+
+
+
+def get_photo_details2(image_path):
+    datetime_now = datetime.datetime.now()
+    now_date = str(datetime_now).split(" ")[0]
+    now_time = str(datetime_now).split(" ")[1]
+    day_of_week = datetime_now.strftime("%a")
+    with ExifToolHelper() as et:
+        metadata = et.get_metadata(image_path)[0]
+
+        print("Camera Model:", metadata.get("EXIF:Model") or metadata.get("XMP:Model"))
+        print("Lens Model:  ", metadata.get("EXIF:LensModel") or metadata.get("XMP:LensModel"))
+        print("Focal Length:", metadata.get("EXIF:FocalLength"))
+        crop_factors = {
+            "Canon EOS 5D Mark IV": 1.0,  # Full Frame
+            "ILCE - 7M3": 1.0,  # Full Frame
+            "Canon EOS 40D": 1.6,
+            "EOS 7D": 1.6,
+            "X-T2": 1.5,
+            "X-T3": 1.5,
+            "X-T4": 1.5,
+        }
+        camera = metadata.get('EXIF:Model', 'N/A')
+        lens = metadata.get('EXIF:LensModel', 'N/A')
+        FL = metadata.get('EXIF:FocalLength', 'N/A')
+        factor = 1
+        if camera in crop_factors:
+            factor = crop_factors[camera]
+        date_taken = metadata.get('EXIF:DateTimeOriginal', 'N/A').split(" ")[0].replace(":","-")
+        print(date_taken)
+        exif_result = {
+            "Camera": camera,
+            "Lens": lens,
+            "FL": FL,
+            "EFL": FL*factor,
+            "Genre": " ",  # Place holder
+            "Date Taken": date_taken,
+            "Date Posted": now_date,
+            "Day Of Week": day_of_week,
+            "Time Posted": now_time.split(".")[0],  # removing microseconds
+            "Country": " ",  # Place holder
+            "Path": image_path
+        }
+        return exif_result
