@@ -9,9 +9,8 @@ import time
 import platform
 import subprocess
 
-from urllib3.util.util import reraise
 
-from photoexperiment import make_square, get_photo_details, generic_image_request, check_llm_status, reveal_in_file_manager
+from photoexperiment import make_square, get_photo_details2, generic_image_request, check_llm_status, reveal_in_file_manager
 
 # --- Genre classification code
 # --- Configuration ---
@@ -186,7 +185,7 @@ def full_upload_process_output(image_path: str, xlsx_path: str, sheet_name: str,
     img_file_exists = (os.path.isfile(image_path))
     xlsx_file_exists = os.path.isfile(xlsx_path)
     if llm_status["online"] and img_file_exists: #
-        exif_data = get_photo_details(image_path)
+        exif_data = get_photo_details2(image_path)
         padded_file_name = make_square(image_path)
         reveal_in_file_manager(image_path)
         genre = generic_image_request(image_path, "gemma4", genre_prompt)
@@ -265,7 +264,7 @@ def full_upload_process_output(image_path: str, xlsx_path: str, sheet_name: str,
             return "Failed to update Excel."
     else:
         reasons = ""
-        if not file_exists:
+        if not img_file_exists:
             print(f"Image file {image_path} not found.")
             reasons = "Image file not found "
         if not llm_status["online"]:

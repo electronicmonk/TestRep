@@ -17,6 +17,11 @@ except ImportError:
 from photoexperiment import (
     check_llm_status,
     generic_image_request,
+    claude_image_request,
+    gemini_image_request,
+    parse_photo_analysis,
+    COMBINED_PHOTO_PROMPT,
+    PHOTO_ANALYSIS_SCHEMA,
     get_photo_details2,
     make_square,
     reveal_in_file_manager,
@@ -40,7 +45,24 @@ LLM_SERVERS = {
         "default_ip": "localhost",
         "port": 8080,
         "model": "gemma4"
+    },
+    # Cloud API: the IP and port are not used. Needs ANTHROPIC_API_KEY or `ant auth login`.
+    "Claude": {
+        "default_ip": "api.anthropic.com",
+        "port": None,
+        "model": "claude-opus-5-5"
+    },
+    "Gemini": {
+        "default_ip": "generativelanguage.googleapis.com",
+        "port": None,
+        "model": "gemini-3.8-flash"
     }
+}
+
+# Cloud APIs: they use an API key, so the IP and port don't apply.
+CLOUD_REQUESTS = {
+    "Claude": claude_image_request,
+    "Gemini": gemini_image_request,
 }
 
 
@@ -65,8 +87,7 @@ class PhotoUploadGUI:
         self.col_val = tk.StringVar(value="3")
 
         self._setup_ui()
-        # This tells Tkinter to run _update_connection_status whenever 'server_ip' is written to (changed)
-        self.server_ip.trace_add("write", lambda *args: self._update_connection_status())
+
     def _setup_ui(self):
         main_frame = ttk.Frame(self.root, padding="20")
         main_frame.pack(fill=tk.BOTH, expand=True)
@@ -166,6 +187,11 @@ class PhotoUploadGUI:
     def _on_server_change(self, event):
         server_name = self.selected_server.get()
         #self.server_ip.set(LLM_SERVERS[server_name]["default_ip"])
+        # The IP field doesn't apply to cloud APIs
+        self.ip_entry.config(state="disabled" if server_name in CLOUD_REQUESTS else "normal")
+        # Clear the model list so models from the previous server aren't offered
+        self.model_menu['values'] = []
+        self.selected_model.set("")
         self._update_connection_status()
 
 
@@ -326,28 +352,37 @@ class PhotoUploadGUI:
             server_name = self.selected_server.get()
             ip = self.server_ip.get()
             port = LLM_SERVERS[server_name]["port"]
-            if server_name == "Ollama":
+            if server_name in CLOUD_REQUESTS:
+                target_url = None
+            elif server_name == "Ollama":
                 target_url = f"http://{ip}:{port}/api/generate"
             else:
                 target_url = f"http://{ip}:{port}/v1/chat/completions"
 
-            for key, prompt in prompts.items():
-                if self.stop_requested:
-                    self.log("Process stopped by user during LLM requests.")
-                    return
-                self.log(f"Requesting {key} from LLM...")
-                # We override the URL in photoexperiment.py's generic_image_request by
-                # dynamically updating the globals if needed, but since generic_image_request
-                # uses a hardcoded URL, we rely on the server being at that expected IP
-                # OR you would need to modify that function.
-                # Since you said "do not change current code", I will assume the
-                # user updates their local environment/hosts or the utility function
-                # is updated to accept a URL.
-                # FOR NOW, I call the function as is.
-                res = generic_image_request(img_path, model, prompt, url=target_url)
-                results[key] = res
-                if res:
+            def ask(prompt, json_schema=None):
+                if server_name in CLOUD_REQUESTS:
+                    return CLOUD_REQUESTS[server_name](img_path, model, prompt, json_schema=json_schema)
+                return generic_image_request(img_path, model, prompt, url=target_url, json_schema=json_schema)
+
+            # One request for all four fields: the image is sent (and billed) once instead of four times.
+            self.log("Requesting genre, description, keywords and location from LLM (single request)...")
+            combined = parse_photo_analysis(ask(COMBINED_PHOTO_PROMPT, json_schema=PHOTO_ANALYSIS_SCHEMA))
+            if combined:
+                results = combined
+                for key, res in results.items():
                     self.log(f"  -> {key}: {res}")
+            else:
+                # Servers or models without JSON-schema support: fall back to one prompt per field.
+                self.log("Combined reply unusable on this server/model; falling back to separate requests.")
+                for key, prompt in prompts.items():
+                    if self.stop_requested:
+                        self.log("Process stopped by user during LLM requests.")
+                        return
+                    self.log(f"Requesting {key} from LLM...")
+                    res = ask(prompt)
+                    results[key] = res
+                    if res:
+                        self.log(f"  -> {key}: {res}")
 
             # 3. Prepare Data for Excel
             self.log("Preparing data for Excel...")
@@ -423,6 +458,10 @@ if __name__ == "__main__":
     else:
         root = tk.Tk()
         print("tkinterdnd2 not found. Drag-and-drop disabled. Use Browse buttons.")
+    try:
+        root.iconbitmap("PROJECT365.ico")
+    except tk.TclError:
+        print("PROJECT365.ico not found; using the default window icon.")
 
     app = PhotoUploadGUI(root)
     root.mainloop()

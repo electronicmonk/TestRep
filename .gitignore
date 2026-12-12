@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# PyInstaller output
+build/
+dist/
+
+# IDE
+.idea/
+
+# Bundled third-party tool (download from https://exiftool.org)
+exiftool.exe
+exiftool_files/
+README.txt
+Microsoft.Services.Store.winmd
